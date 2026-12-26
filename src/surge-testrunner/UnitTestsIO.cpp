@@ -35,6 +35,7 @@
 #include "WavetableScriptEvaluator.h"
 #include "dsp/oscillators/WavetableOscillator.h"
 #include "dsp/oscillators/WindowOscillator.h"
+#include "dsp/effects/chowdsp/NeuronEffect.h"
 #include "PatchFileHeaderStructs.h"
 #include "sst/basic-blocks/mechanics/endian-ops.h"
 
@@ -3120,5 +3121,72 @@ TEST_CASE("Old Window Oscillator Patches Do Not Turn Into Samples", "[io]")
 
         REQUIRE(flags & wtf_is_sample);
         REQUIRE(flags & wtf_loop_sample);
+    }
+}
+
+TEST_CASE("Neuron Patches Keep Their LFO Waveform", "[io]")
+{
+    using lfo_t = Surge::ModControl;
+
+    struct Wave
+    {
+        int value;
+        std::string name;
+    };
+
+    auto roundTripAtRevision = [](int wave, int revision) {
+        auto surge = Surge::Headless::createSurge(44100);
+        REQUIRE(surge.get());
+        setFX(surge, 0, fxt_neuron);
+
+        auto &patch = surge->storage.getPatch();
+        auto &param = patch.fx[0].p[chowdsp::NeuronEffect::neuron_lfo_wave];
+        param.val.i = wave;
+
+        void *data = nullptr;
+        auto sz = patch.save_patch(&data);
+        REQUIRE(sz > 0);
+
+        // Same width, so the xml size in the patch header stays correct
+        const std::string from = "revision=\"" + std::to_string(ff_revision) + "\"";
+        const std::string to = "revision=\"" + std::to_string(revision) + "\"";
+        REQUIRE(from.size() == to.size());
+
+        auto *begin = (char *)data;
+        auto *found = std::search(begin, begin + sz, from.begin(), from.end());
+        REQUIRE(found != begin + sz);
+        std::copy(to.begin(), to.end(), found);
+
+        patch.load_patch(data, sz, false);
+        return Wave{param.val.i, param.get_display()};
+    };
+
+    SECTION("a 1.3.4 patch plays the waveform it was saved with")
+    {
+        const Wave expected[] = {{lfo_t::mod_sine, "Sine"},         {lfo_t::mod_tri, "Triangle"},
+                                 {lfo_t::mod_saw, "Ramp"},          {lfo_t::mod_noise, "Noise"},
+                                 {lfo_t::mod_snh, "Sample & Hold"}, {lfo_t::mod_square, "Square"}};
+        for (int wave = 0; wave < 6; ++wave)
+        {
+            const auto loaded = roundTripAtRevision(wave, 24);
+            INFO("Saved as " << wave);
+            REQUIRE(loaded.value == expected[wave].value);
+            REQUIRE(loaded.name == expected[wave].name);
+        }
+    }
+
+    SECTION("a 1.4.1 patch keeps its sound and shows the right name")
+    {
+        const Wave expected[] = {{lfo_t::mod_sine, "Sine"},     {lfo_t::mod_tri, "Triangle"},
+                                 {lfo_t::mod_saw, "Ramp"},      {lfo_t::mod_ramp, "Saw"},
+                                 {lfo_t::mod_square, "Square"}, {lfo_t::mod_noise, "Noise"}};
+        for (int wave = 0; wave < 6; ++wave)
+        {
+            const auto loaded = roundTripAtRevision(wave, 31);
+            INFO("Saved as " << wave);
+            REQUIRE(loaded.value == wave);
+            REQUIRE(loaded.value == expected[wave].value);
+            REQUIRE(loaded.name == expected[wave].name);
+        }
     }
 }

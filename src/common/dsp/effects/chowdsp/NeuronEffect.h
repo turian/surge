@@ -80,8 +80,13 @@ class NeuronEffect : public Effect
 
     virtual void init_ctrltypes() override;
     virtual void init_default_values() override;
+    virtual void handleStreamingMismatches(int streamingRevision,
+                                           int currentSynthStreamingRevision) override;
     virtual const char *group_label(int id) override;
     virtual int group_label_ypos(int id) override;
+
+    // shared by the synth patch stream and the surge-fx plugin
+    static void remapLegacyWaveform(FxStorage *fxdata);
 
   private:
     void set_params();

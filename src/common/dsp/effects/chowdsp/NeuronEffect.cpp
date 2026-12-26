@@ -231,7 +231,7 @@ void NeuronEffect::init_ctrltypes()
     fxdata->p[neuron_comb_sep].posy_offset = 3;
 
     fxdata->p[neuron_lfo_wave].set_name("Waveform");
-    fxdata->p[neuron_lfo_wave].set_type(ct_fxlfowave);
+    fxdata->p[neuron_lfo_wave].set_type(ct_fxlfowave_extended);
     fxdata->p[neuron_lfo_wave].posy_offset = 5;
 
     fxdata->p[neuron_lfo_rate].set_name("Rate");
@@ -249,6 +249,26 @@ void NeuronEffect::init_ctrltypes()
     fxdata->p[neuron_gain].set_name("Gain");
     fxdata->p[neuron_gain].set_type(ct_decibel_narrow);
     fxdata->p[neuron_gain].posy_offset = 7;
+}
+
+void NeuronEffect::handleStreamingMismatches(int streamingRevision,
+                                             int currentSynthStreamingRevision)
+{
+    if (streamingRevision < 30)
+    {
+        remapLegacyWaveform(fxdata);
+    }
+}
+
+void NeuronEffect::remapLegacyWaveform(FxStorage *fxdata)
+{
+    // sst-basic-blocks added a second saw and moved the last three waveforms
+    static constexpr int legacyToCurrent[] = {
+        Surge::ModControl::mod_sine,  Surge::ModControl::mod_tri, Surge::ModControl::mod_saw,
+        Surge::ModControl::mod_noise, Surge::ModControl::mod_snh, Surge::ModControl::mod_square};
+
+    auto &wave = fxdata->p[neuron_lfo_wave].val.i;
+    wave = legacyToCurrent[limit_range(wave, 0, 5)];
 }
 
 void NeuronEffect::init_default_values()
